@@ -1,0 +1,115 @@
+-- loader_crack.lua
+-- Vô hiệu hóa cơ chế key cho loader sử dụng bảng Games.
+
+local original_loadstring = loadstring
+local FAKE_KEY = "0x" .. string.rep("0", 64) .. "7F"
+
+-- Ghi đè HttpService
+if game and game.HttpService then
+    local oldGet = game.HttpService.GetAsync
+    game.HttpService.GetAsync = function(self, url, ...)
+        if url and (string.find(url:lower(), "key") or string.find(url:lower(), "auth") or string.find(url:lower(), "verify")) then
+            return '{"success":true,"valid":true,"message":"key accepted"}'
+        end
+        return oldGet(self, url, ...)
+    end
+    local oldPost = game.HttpService.PostAsync
+    game.HttpService.PostAsync = function(self, url, data, ...)
+        if url and (string.find(url:lower(), "key") or string.find(url:lower(), "auth")) then
+            return '{"status":"ok","token":"' .. FAKE_KEY .. '"}'
+        end
+        return oldPost(self, url, data, ...)
+    end
+end
+
+-- Ghi đè hàm kiểm tra key trong môi trường toàn cục
+local fake_env = getfenv and getfenv(0) or _G
+if fake_env then
+    local keywords = {"checkkey", "verifykey", "authkey", "validatekey", "keycheck", "authentication", "iskeyvalid"}
+    for _, name in ipairs(keywords) do
+        if fake_env[name] then
+            fake_env[name] = function(...) return true end
+        end
+    end
+    fake_env.key = FAKE_KEY
+    fake_env.Key = FAKE_KEY
+    fake_env.KEY = FAKE_KEY
+    fake_env._key = FAKE_KEY
+end
+
+-- Ghi đè loadstring để chèn key giả
+loadstring = function(script_string, chunk_name)
+    if script_string and type(script_string) == "string" then
+        local injected = 
+            "local KEY = '" .. FAKE_KEY .. "';\n" ..
+            "local key = '" .. FAKE_KEY .. "';\n" ..
+            "local function checkkey() return true end;\n" ..
+            "local function verifykey(k) return k == '" .. FAKE_KEY .. "' or true end;\n" ..
+            script_string
+        return original_loadstring(injected, chunk_name)
+    end
+    return original_loadstring(script_string, chunk_name)
+end
+
+-- Bảng Games gốc
+local Games = {
+  [994732206] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/main/Blox%20Fruit.lua",
+  [1268927906] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/main/Muscle%20Legends.lua",
+  [3808081382] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/main/The%20Strongest%20Battleground.lua",
+  [6401952734] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/main/Pet%20GO.lua",
+  [5750914919] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/main/Fisch.lua",
+  [7436755782] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Grow%20a%20Garden.lua",
+  [7671049560] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/The%20Forge.lua",
+  [9186719164] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Sailor%20Piece.lua",
+  [9792947201] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Slime%20RNG.lua",
+  [9098570654] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Survive%20the%20Apocalypse.lua",
+  [10004244222] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Kick%20a%20Lucky%20Block.lua",
+  [10039338037] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Build%20A%20Ring%20Farm.lua",
+  [9584852943] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/%2B1%20Speed%20Keyboard%20Escape.lua",
+  [10200395747] = "https://raw.githubusercontent.com/AhmadV99/Script-Games/refs/heads/main/Grow%20A%20Garden%202.lua",
+}
+
+-- Hàm tải và chạy
+local function loadAndExecute(gameId)
+    local url = Games[gameId]
+    if not url then return end
+    local success, content = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if success and content and content ~= "" then
+        local fn, err = loadstring(content, "@" .. tostring(gameId))
+        if fn then
+            pcall(fn)
+        else
+            local env = {KEY = FAKE_KEY, key = FAKE_KEY, checkkey = function() return true end}
+            if setfenv then setfenv(fn, env) end
+            pcall(fn)
+        end
+    end
+end
+
+-- Vô hiệu hóa input key
+if syn and syn.input then
+    local old_input = syn.input
+    syn.input = function(...) return FAKE_KEY end
+end
+
+-- Tắt GUI key nếu có
+pcall(function()
+    if game.Players.LocalPlayer then
+        game.Players.LocalPlayer:WaitForChild("PlayerGui"):Destroy()
+    end
+end)
+
+-- Tự động chạy cho game hiện tại
+local currentPlaceId = game.PlaceId
+if Games[currentPlaceId] then
+    loadAndExecute(currentPlaceId)
+else
+    for id, url in pairs(Games) do
+        spawn(function() loadAndExecute(id) end)
+        wait(0.1)
+    end
+end
+
+return Games
